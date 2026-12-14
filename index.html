@@ -1,0 +1,1060 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>VKB Board</title>
+    <!-- Tailwind CSS for clean, responsive UI -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- PDF.js for lightweight, lazy-rendered PDF/Presentation viewing (RAM only, zero disk cache) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+    <style>
+        * {
+            font-family: 'Inter', sans-serif;
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #18181b;
+            touch-action: none; /* Prevents browser pull-to-refresh or pinch zoom while drawing */
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            touch-action: none;
+        }
+        /* Subtle custom scrollbar for slide manager */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(156, 163, 175, 0.5);
+            border-radius: 9999px;
+        }
+        /* Smooth popover transitions */
+        .popover-anim {
+            transition: opacity 0.15s ease, transform 0.15s ease;
+        }
+        .popover-hidden {
+            opacity: 0;
+            pointer-events: none;
+            transform: translateY(8px) scale(0.97);
+        }
+        .popover-visible {
+            opacity: 1;
+            pointer-events: auto;
+            transform: translateY(0) scale(1);
+        }
+    </style>
+</head>
+<body class="relative w-screen h-screen overflow-hidden">
+
+    <!-- FULLSCREEN INTERACTIVE CANVAS -->
+    <canvas id="boardCanvas"></canvas>
+
+    <!-- SUBTLE PAGE INDICATOR (Only visible when multiple slides or PDF pages exist, click to jump) -->
+    <div id="slideBadge" class="hidden fixed top-3 right-3 z-20 flex items-center gap-1.5 bg-zinc-900/80 backdrop-blur-md text-zinc-200 text-xs font-medium px-3 py-1.5 rounded-full border border-zinc-700/60 shadow-lg">
+        <button id="prevSlideBtn" class="p-1 hover:text-white transition" title="Previous Slide (Left Arrow)">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+        </button>
+        <span id="slideCounterText" class="px-1 tracking-wide">1 / 1</span>
+        <button id="nextSlideBtn" class="p-1 hover:text-white transition" title="Next Slide (Right Arrow)">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+        </button>
+    </div>
+
+    <!-- TOAST NOTIFICATION (Replaces alert() cleanly) -->
+    <div id="toastMsg" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-zinc-900/90 text-white text-xs font-medium px-4 py-2 rounded-full shadow-xl border border-zinc-700/70 transition-opacity duration-200 opacity-0 pointer-events-none">
+        Notification
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- BOTTOM-LEFT SETTINGS BUTTON & POPOVER MENU                            -->
+    <!-- ===================================================================== -->
+    <div class="fixed bottom-4 left-4 z-30">
+        <!-- Settings Menu Popover -->
+        <div id="settingsMenu" class="popover-anim popover-hidden absolute bottom-14 left-0 w-72 sm:w-80 bg-zinc-900/95 backdrop-blur-xl text-zinc-100 rounded-2xl border border-zinc-700/80 shadow-2xl p-4 space-y-4">
+            
+            <!-- Board Background Section -->
+            <div>
+                <div class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-2">Board Surface</div>
+                <div class="grid grid-cols-5 gap-2">
+                    <button onclick="setBoardBg('blackboard')" class="h-8 rounded-lg bg-[#18181b] border-2 border-zinc-600 hover:border-white transition" title="Blackboard"></button>
+                    <button onclick="setBoardBg('greenboard')" class="h-8 rounded-lg bg-[#143d29] border-2 border-emerald-700 hover:border-white transition" title="Chalkboard Green"></button>
+                    <button onclick="setBoardBg('whiteboard')" class="h-8 rounded-lg bg-[#f8fafc] border-2 border-zinc-400 hover:border-blue-500 transition" title="Whiteboard"></button>
+                    <button onclick="setBoardBg('grid')" class="h-8 rounded-lg bg-[#f8fafc] border-2 border-zinc-400 hover:border-blue-500 transition flex items-center justify-center text-zinc-500 text-xs font-bold" title="Math Grid">#</button>
+                    <!-- Custom Color Picker -->
+                    <label class="h-8 rounded-lg bg-gradient-to-tr from-pink-500 via-amber-400 to-cyan-400 border-2 border-zinc-600 hover:border-white transition cursor-pointer flex items-center justify-center" title="Custom Color">
+                        <input type="color" id="customBgColor" class="opacity-0 w-0 h-0" onchange="setBoardBg('custom', this.value)">
+                        <svg class="w-4 h-4 text-white drop-shadow" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+                    </label>
+                </div>
+                <!-- Upload Background Image -->
+                <label class="mt-2 w-full flex items-center justify-center gap-2 py-1.5 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700/80 text-xs text-zinc-200 cursor-pointer transition border border-zinc-700/60">
+                    <svg class="w-3.5 h-3.5 text-zinc-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                    <span>Upload Background Image</span>
+                    <input type="file" id="bgImageInput" accept="image/*" class="hidden" onchange="uploadBgImage(event)">
+                </label>
+            </div>
+
+            <div class="border-t border-zinc-800"></div>
+
+            <!-- Slides & Rough Sheet Section -->
+            <div>
+                <div class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-2">Slides & Rough Sheet</div>
+                <div class="grid grid-cols-2 gap-2">
+                    <button onclick="addNewSlide(false)" class="flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-medium transition border border-zinc-700/60">
+                        <svg class="w-3.5 h-3.5 text-blue-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+                        <span>New Slide</span>
+                    </button>
+                    <button onclick="toggleRoughSheet()" id="roughSheetBtn" class="flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-medium transition border border-zinc-700/60">
+                        <svg class="w-3.5 h-3.5 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                        <span>Rough Sheet</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Document Import (PDF / PPT exported as PDF / Images) -->
+            <div>
+                <div class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-2">Teaching Material (RAM Only)</div>
+                <label class="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 text-xs font-medium cursor-pointer transition border border-blue-500/30">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
+                    <span>Import PDF / Slides</span>
+                    <input type="file" id="docUploadInput" accept=".pdf,image/*" class="hidden" onchange="handleDocUpload(event)">
+                </label>
+            </div>
+
+            <div class="border-t border-zinc-800"></div>
+
+            <!-- Screen & Board Actions -->
+            <div class="grid grid-cols-2 gap-2">
+                <button onclick="toggleFullScreen()" class="flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-medium transition border border-zinc-700/60">
+                    <svg class="w-3.5 h-3.5 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/></svg>
+                    <span>Full Screen</span>
+                </button>
+                <button onclick="clearCurrentSlide()" class="flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-rose-950/50 hover:bg-rose-900/60 text-rose-300 text-xs font-medium transition border border-rose-800/50">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                    <span>Clear Page</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Bottom-Left Gear Trigger Button -->
+        <button id="settingsBtn" onclick="toggleMenuPopover('settingsMenu')" class="w-11 h-11 rounded-full bg-zinc-900/90 hover:bg-zinc-800 backdrop-blur-md text-zinc-200 border border-zinc-700/70 shadow-xl flex items-center justify-center transition active:scale-95" title="Board Settings">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/>
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+            </svg>
+        </button>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- BOTTOM-CENTER COMPACT FLOATING TOOLBAR (DISTRACTION-FREE)             -->
+    <!-- ===================================================================== -->
+    <div class="fixed bottom-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 bg-zinc-900/90 backdrop-blur-xl px-3 py-2 rounded-full border border-zinc-700/70 shadow-2xl">
+        
+        <!-- 1. Select / Move / Resize Object Tool -->
+        <button id="tool-select" onclick="selectTool('select')" class="tool-btn w-9 h-9 rounded-full flex items-center justify-center text-zinc-300 hover:bg-zinc-800 transition" title="Select, Move & Resize Shapes">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 15l-2 5L9 9l11 4-5 2zm0 0l5 5"/></svg>
+        </button>
+
+        <!-- 2. Pen Tool + Color/Size Popover -->
+        <div class="relative">
+            <button id="tool-pen" onclick="handlePenClick()" class="tool-btn w-9 h-9 rounded-full flex items-center justify-center bg-blue-600 text-white shadow transition" title="Pen (Click again for colors & thickness)">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
+                <span id="activeColorDot" class="absolute bottom-1 right-1 w-2 h-2 rounded-full bg-white border border-zinc-900"></span>
+            </button>
+
+            <!-- Pen Color & Stroke Size Popover -->
+            <div id="penMenu" class="popover-anim popover-hidden absolute bottom-12 left-1/2 -translate-x-1/2 bg-zinc-900/95 backdrop-blur-xl border border-zinc-700/80 rounded-2xl p-3 shadow-2xl w-52 space-y-3">
+                <div class="flex items-center justify-between gap-1.5">
+                    <button onclick="setPenColor('#ffffff')" class="w-6 h-6 rounded-full bg-white border border-zinc-500 hover:scale-110 transition"></button>
+                    <button onclick="setPenColor('#facc15')" class="w-6 h-6 rounded-full bg-yellow-400 hover:scale-110 transition"></button>
+                    <button onclick="setPenColor('#38bdf8')" class="w-6 h-6 rounded-full bg-sky-400 hover:scale-110 transition"></button>
+                    <button onclick="setPenColor('#4ade80')" class="w-6 h-6 rounded-full bg-green-400 hover:scale-110 transition"></button>
+                    <button onclick="setPenColor('#f87171')" class="w-6 h-6 rounded-full bg-red-400 hover:scale-110 transition"></button>
+                    <button onclick="setPenColor('#18181b')" class="w-6 h-6 rounded-full bg-zinc-900 border border-zinc-500 hover:scale-110 transition"></button>
+                </div>
+                <div class="flex items-center justify-between gap-2 pt-1 border-t border-zinc-800">
+                    <button onclick="setPenSize(2)" class="flex-1 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 flex items-center justify-center"><span class="w-1.5 h-1.5 rounded-full bg-zinc-200"></span></button>
+                    <button onclick="setPenSize(4)" class="flex-1 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 flex items-center justify-center"><span class="w-2.5 h-2.5 rounded-full bg-zinc-200"></span></button>
+                    <button onclick="setPenSize(8)" class="flex-1 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 flex items-center justify-center"><span class="w-3.5 h-3.5 rounded-full bg-zinc-200"></span></button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 3. Eraser Tool -->
+        <button id="tool-eraser" onclick="selectTool('eraser')" class="tool-btn w-9 h-9 rounded-full flex items-center justify-center text-zinc-300 hover:bg-zinc-800 transition" title="Eraser">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 14l-7 7-7-7 9-9 5 5-5 5m-2-2l5-5"/></svg>
+        </button>
+
+        <!-- 4. Shapes & 3D Diagrams Popover Trigger -->
+        <div class="relative">
+            <button id="tool-shapes" onclick="toggleMenuPopover('shapesMenu')" class="tool-btn w-9 h-9 rounded-full flex items-center justify-center text-zinc-300 hover:bg-zinc-800 transition" title="Shapes & 3D Diagrams">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="9" cy="9" r="5"/><path d="M14 14h6v6h-6z"/></svg>
+            </button>
+
+            <!-- Compact Shapes & 3D Diagrams Toolbox -->
+            <div id="shapesMenu" class="popover-anim popover-hidden absolute bottom-12 left-1/2 -translate-x-1/2 bg-zinc-900/95 backdrop-blur-xl border border-zinc-700/80 rounded-2xl p-3 shadow-2xl w-64 space-y-2.5">
+                <div class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">2D Geometry</div>
+                <div class="grid grid-cols-4 gap-1.5">
+                    <button onclick="spawnShape('line')" class="p-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 flex flex-col items-center gap-1 text-[10px]" title="Line">
+                        <svg class="w-4 h-4" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><line x1="4" y1="20" x2="20" y2="4"/></svg>
+                        <span>Line</span>
+                    </button>
+                    <button onclick="spawnShape('arrow')" class="p-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 flex flex-col items-center gap-1 text-[10px]" title="Arrow">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 19L19 5m0 0h-8m8 0v8"/></svg>
+                        <span>Arrow</span>
+                    </button>
+                    <button onclick="spawnShape('circle')" class="p-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 flex flex-col items-center gap-1 text-[10px]" title="Circle">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>
+                        <span>Circle</span>
+                    </button>
+                    <button onclick="spawnShape('triangle')" class="p-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 flex flex-col items-center gap-1 text-[10px]" title="Triangle">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polygon points="12 4 20 19 4 19"/></svg>
+                        <span>Triangle</span>
+                    </button>
+                </div>
+
+                <div class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 pt-1">3D & Science Diagrams</div>
+                <div class="grid grid-cols-3 gap-1.5">
+                    <button onclick="spawnShape('sphere')" class="p-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 flex flex-col items-center gap-1 text-[10px]" title="3D Sphere (e.g., Earth/Globe)">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><ellipse cx="12" cy="12" rx="8" ry="3"/></svg>
+                        <span>Sphere</span>
+                    </button>
+                    <button onclick="spawnShape('cut_sphere')" class="p-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 flex flex-col items-center gap-1 text-[10px]" title="Cut Sphere / Earth Cross-Section">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 4a8 8 0 0 0 0 16V4z"/><ellipse cx="12" cy="12" rx="3" ry="8"/></svg>
+                        <span>Cut Sphere</span>
+                    </button>
+                    <button onclick="spawnShape('hemisphere')" class="p-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 flex flex-col items-center gap-1 text-[10px]" title="Hemisphere">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 0 16 0"/><ellipse cx="12" cy="12" rx="8" ry="3"/></svg>
+                        <span>Half Sphere</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <div class="w-px h-5 bg-zinc-700/80 mx-0.5"></div>
+
+        <!-- 5. Undo & Redo -->
+        <button onclick="undo()" class="w-9 h-9 rounded-full flex items-center justify-center text-zinc-300 hover:bg-zinc-800 transition active:scale-90" title="Undo (Ctrl+Z)">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"/></svg>
+        </button>
+        <button onclick="redo()" class="w-9 h-9 rounded-full flex items-center justify-center text-zinc-300 hover:bg-zinc-800 transition active:scale-90" title="Redo (Ctrl+Y)">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 10h-10a8 8 0 00-8 8v2M21 10l-6 6m6-6l-6-6"/></svg>
+        </button>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- CONTEXTUAL FLOATING ACTION BAR FOR SELECTED SHAPE (Slice / Delete)    -->
+    <!-- ===================================================================== -->
+    <div id="shapeActionBar" class="hidden fixed top-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 bg-zinc-900/95 backdrop-blur-md px-3 py-1.5 rounded-full border border-zinc-700 shadow-xl text-xs text-zinc-200">
+        <span class="text-zinc-400 px-1">Drag corner to resize</span>
+        <button id="sliceSphereBtn" onclick="sliceSelectedSphere()" class="hidden px-2.5 py-1 rounded-full bg-amber-600/30 hover:bg-amber-600/50 text-amber-200 border border-amber-500/40 font-medium transition">
+            Cut / Slice Sphere
+        </button>
+        <button onclick="deleteSelectedShape()" class="px-2.5 py-1 rounded-full bg-rose-600/30 hover:bg-rose-600/50 text-rose-200 border border-rose-500/40 font-medium transition">
+            Delete
+        </button>
+    </div>
+
+    <script>
+        // =========================================================================
+        // VKB BOARD CORE ENGINE (Zero Disk Cache, Pure In-Memory RAM Architecture)
+        // =========================================================================
+        if (window.pdfjsLib) {
+            pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        }
+
+        const canvas = document.getElementById('boardCanvas');
+        const ctx = canvas.getContext('2d', { alpha: false });
+
+        // Application State
+        let currentTool = 'pen'; // 'pen' | 'eraser' | 'select'
+        let penColor = '#ffffff';
+        let penSize = 3;
+
+        // Board Appearance State
+        let boardBgType = 'blackboard'; // 'blackboard' | 'greenboard' | 'whiteboard' | 'grid' | 'custom' | 'image'
+        let boardCustomColor = '#18181b';
+        let boardBgImage = null;
+
+        // Multi-Slide & Rough Sheet State (Stored strictly in RAM)
+        let slides = [createEmptySlide()];
+        let currentSlideIndex = 0;
+        let isRoughSheetActive = false;
+        let roughSheetSlide = createEmptySlide();
+        let savedMainSlideIndex = 0;
+
+        // PDF Lazy Rendering State (Keeps memory ultra-light even for 200+ page files)
+        let loadedPdfDoc = null;
+        let pdfPageImageCache = {}; // Caches only recently visited pages as lightweight canvases
+
+        // Interaction State
+        let isDrawing = false;
+        let currentStroke = null;
+        let selectedShapeId = null;
+        let dragMode = null; // 'move' | 'resize'
+        let dragOffset = { x: 0, y: 0 };
+
+        function createEmptySlide() {
+            return {
+                strokes: [],
+                shapes: [],
+                undoStack: [],
+                redoStack: [],
+                pdfPageNum: null // If linked to a PDF page
+            };
+        }
+
+        function getActiveSlide() {
+            return isRoughSheetActive ? roughSheetSlide : slides[currentSlideIndex];
+        }
+
+        // =========================================================================
+        // RESPONSIVE CANVAS RESIZING (High-DPI Ready)
+        // =========================================================================
+        function resizeCanvas() {
+            const dpr = Math.min(window.devicePixelRatio || 1, 2); // Cap at 2x for low-end PC GPU performance
+            canvas.width = window.innerWidth * dpr;
+            canvas.height = window.innerHeight * dpr;
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            renderBoard();
+        }
+        window.addEventListener('resize', resizeCanvas);
+
+        // =========================================================================
+        // BOARD BACKGROUND & THEME CONTROLS
+        // =========================================================================
+        function setBoardBg(type, colorVal) {
+            boardBgType = type;
+            if (type === 'custom' && colorVal) {
+                boardCustomColor = colorVal;
+            }
+            // Auto-adjust default pen color for high visibility
+            if ((type === 'whiteboard' || type === 'grid') && penColor === '#ffffff') {
+                setPenColor('#18181b');
+            } else if ((type === 'blackboard' || type === 'greenboard') && penColor === '#18181b') {
+                setPenColor('#ffffff');
+            }
+            renderBoard();
+            closeAllPopovers();
+        }
+
+        function uploadBgImage(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const img = new Image();
+            img.onload = () => {
+                boardBgImage = img;
+                boardBgType = 'image';
+                renderBoard();
+                closeAllPopovers();
+                showToast('Background updated');
+            };
+            img.src = URL.createObjectURL(file);
+        }
+
+        // =========================================================================
+        // SLIDES, ROUGH SHEET & LAZY PDF/IMAGE IMPORTING
+        // =========================================================================
+        function updateSlideBadge() {
+            const badge = document.getElementById('slideBadge');
+            const counter = document.getElementById('slideCounterText');
+            if (isRoughSheetActive) {
+                badge.classList.remove('hidden');
+                counter.textContent = 'Rough Sheet';
+            } else if (slides.length > 1) {
+                badge.classList.remove('hidden');
+                counter.textContent = `${currentSlideIndex + 1} / ${slides.length}`;
+            } else {
+                badge.classList.add('hidden');
+            }
+        }
+
+        function addNewSlide(silent = false) {
+            isRoughSheetActive = false;
+            document.getElementById('roughSheetBtn').classList.remove('ring-2', 'ring-amber-400');
+            slides.push(createEmptySlide());
+            currentSlideIndex = slides.length - 1;
+            selectedShapeId = null;
+            updateShapeActionBar();
+            updateSlideBadge();
+            renderBoard();
+            if (!silent) {
+                closeAllPopovers();
+                showToast(`Slide ${currentSlideIndex + 1} added`);
+            }
+        }
+
+        function toggleRoughSheet() {
+            isRoughSheetActive = !isRoughSheetActive;
+            const btn = document.getElementById('roughSheetBtn');
+            if (isRoughSheetActive) {
+                savedMainSlideIndex = currentSlideIndex;
+                btn.classList.add('ring-2', 'ring-amber-400');
+                showToast('Switched to Rough Sheet');
+            } else {
+                currentSlideIndex = savedMainSlideIndex;
+                btn.classList.remove('ring-2', 'ring-amber-400');
+                showToast('Returned to Main Board');
+            }
+            selectedShapeId = null;
+            updateShapeActionBar();
+            updateSlideBadge();
+            renderBoard();
+            closeAllPopovers();
+        }
+
+        document.getElementById('prevSlideBtn').onclick = () => {
+            if (isRoughSheetActive) return;
+            if (currentSlideIndex > 0) {
+                currentSlideIndex--;
+                selectedShapeId = null;
+                updateShapeActionBar();
+                updateSlideBadge();
+                renderBoard();
+            }
+        };
+
+        document.getElementById('nextSlideBtn').onclick = () => {
+            if (isRoughSheetActive) return;
+            if (currentSlideIndex < slides.length - 1) {
+                currentSlideIndex++;
+                selectedShapeId = null;
+                updateShapeActionBar();
+                updateSlideBadge();
+                renderBoard();
+            }
+        };
+
+        async function handleDocUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            closeAllPopovers();
+
+            if (file.type === 'application/pdf') {
+                showToast('Loading PDF into RAM...');
+                try {
+                    const arrayBuffer = await file.arrayBuffer();
+                    loadedPdfDoc = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+                    pdfPageImageCache = {};
+                    slides = [];
+                    for (let i = 1; i <= loadedPdfDoc.numPages; i++) {
+                        const s = createEmptySlide();
+                        s.pdfPageNum = i;
+                        slides.push(s);
+                    }
+                    currentSlideIndex = 0;
+                    isRoughSheetActive = false;
+                    // Switch to clean light background for document clarity
+                    boardBgType = 'whiteboard';
+                    if (penColor === '#ffffff') setPenColor('#ef4444');
+                    updateSlideBadge();
+                    renderBoard();
+                    showToast(`Loaded ${loadedPdfDoc.numPages} pages`);
+                } catch (err) {
+                    showToast('Could not read PDF file');
+                }
+            } else if (file.type.startsWith('image/')) {
+                const img = new Image();
+                img.onload = () => {
+                    const s = createEmptySlide();
+                    s.embeddedImage = img;
+                    slides.push(s);
+                    currentSlideIndex = slides.length - 1;
+                    isRoughSheetActive = false;
+                    updateSlideBadge();
+                    renderBoard();
+                    showToast('Slide image added');
+                };
+                img.src = URL.createObjectURL(file);
+            }
+            event.target.value = '';
+        }
+
+        // Lazy renders only the active PDF page so low-end PCs stay fast
+        async function getPdfPageCanvas(pageNum) {
+            if (pdfPageImageCache[pageNum]) return pdfPageImageCache[pageNum];
+            if (!loadedPdfDoc) return null;
+
+            const page = await loadedPdfDoc.getPage(pageNum);
+            const viewport = page.getViewport({ scale: 1.5 });
+            const offCanvas = document.createElement('canvas');
+            offCanvas.width = viewport.width;
+            offCanvas.height = viewport.height;
+            const offCtx = offCanvas.getContext('2d');
+            await page.render({ canvasContext: offCtx, viewport }).promise;
+
+            // Keep cache capped at 5 pages in RAM to prevent memory bloat
+            const keys = Object.keys(pdfPageImageCache);
+            if (keys.length > 5) delete pdfPageImageCache[keys[0]];
+            pdfPageImageCache[pageNum] = offCanvas;
+            return offCanvas;
+        }
+
+        // =========================================================================
+        // UNDO / REDO HISTORY ENGINE
+        // =========================================================================
+        function saveSnapshot() {
+            const slide = getActiveSlide();
+            const snapshot = JSON.stringify({
+                strokes: slide.strokes,
+                shapes: slide.shapes
+            });
+            slide.undoStack.push(snapshot);
+            if (slide.undoStack.length > 30) slide.undoStack.shift(); // Cap history for low RAM usage
+            slide.redoStack = [];
+        }
+
+        function undo() {
+            const slide = getActiveSlide();
+            if (slide.undoStack.length === 0) return;
+            const current = JSON.stringify({ strokes: slide.strokes, shapes: slide.shapes });
+            slide.redoStack.push(current);
+            const prev = JSON.parse(slide.undoStack.pop());
+            slide.strokes = prev.strokes;
+            slide.shapes = prev.shapes;
+            selectedShapeId = null;
+            updateShapeActionBar();
+            renderBoard();
+        }
+
+        function redo() {
+            const slide = getActiveSlide();
+            if (slide.redoStack.length === 0) return;
+            const current = JSON.stringify({ strokes: slide.strokes, shapes: slide.shapes });
+            slide.undoStack.push(current);
+            const next = JSON.parse(slide.redoStack.pop());
+            slide.strokes = next.strokes;
+            slide.shapes = next.shapes;
+            selectedShapeId = null;
+            updateShapeActionBar();
+            renderBoard();
+        }
+
+        function clearCurrentSlide() {
+            saveSnapshot();
+            const slide = getActiveSlide();
+            slide.strokes = [];
+            slide.shapes = [];
+            selectedShapeId = null;
+            updateShapeActionBar();
+            renderBoard();
+            closeAllPopovers();
+        }
+
+        // =========================================================================
+        // TOOLS, PEN & INTERACTIVE SHAPES / 3D DIAGRAMS
+        // =========================================================================
+        function selectTool(tool) {
+            currentTool = tool;
+            document.querySelectorAll('.tool-btn').forEach(btn => {
+                btn.classList.remove('bg-blue-600', 'text-white', 'shadow');
+                btn.classList.add('text-zinc-300');
+            });
+            const activeBtn = document.getElementById(`tool-${tool}`);
+            if (activeBtn) {
+                activeBtn.classList.add('bg-blue-600', 'text-white', 'shadow');
+                activeBtn.classList.remove('text-zinc-300');
+            }
+            if (tool !== 'select') {
+                selectedShapeId = null;
+                updateShapeActionBar();
+                renderBoard();
+            }
+            closeAllPopovers();
+        }
+
+        function handlePenClick() {
+            if (currentTool === 'pen') {
+                toggleMenuPopover('penMenu');
+            } else {
+                selectTool('pen');
+            }
+        }
+
+        function setPenColor(color) {
+            penColor = color;
+            document.getElementById('activeColorDot').style.backgroundColor = color;
+            selectTool('pen');
+        }
+
+        function setPenSize(size) {
+            penSize = size;
+            selectTool('pen');
+        }
+
+        function spawnShape(type) {
+            saveSnapshot();
+            const slide = getActiveSlide();
+            const cx = window.innerWidth / 2;
+            const cy = window.innerHeight / 2;
+            const size = Math.min(window.innerWidth, window.innerHeight) * 0.22;
+
+            const newShape = {
+                id: 'shape_' + Date.now() + Math.random().toString(36).substr(2, 4),
+                type: type, // 'line' | 'arrow' | 'circle' | 'triangle' | 'sphere' | 'cut_sphere' | 'hemisphere'
+                x: cx - size / 2,
+                y: cy - size / 2,
+                w: size,
+                h: size,
+                color: penColor,
+                strokeWidth: Math.max(2.5, penSize)
+            };
+
+            slide.shapes.push(newShape);
+            selectedShapeId = newShape.id;
+            selectTool('select');
+            updateShapeActionBar();
+            renderBoard();
+        }
+
+        function sliceSelectedSphere() {
+            const slide = getActiveSlide();
+            const shape = slide.shapes.find(s => s.id === selectedShapeId);
+            if (!shape) return;
+            saveSnapshot();
+            if (shape.type === 'sphere') {
+                shape.type = 'cut_sphere';
+                showToast('Sphere sliced into cross-section');
+            } else if (shape.type === 'cut_sphere') {
+                shape.type = 'hemisphere';
+                showToast('Converted to Hemisphere');
+            } else if (shape.type === 'hemisphere') {
+                shape.type = 'sphere';
+                showToast('Restored full Sphere');
+            }
+            renderBoard();
+        }
+
+        function deleteSelectedShape() {
+            const slide = getActiveSlide();
+            const idx = slide.shapes.findIndex(s => s.id === selectedShapeId);
+            if (idx !== -1) {
+                saveSnapshot();
+                slide.shapes.splice(idx, 1);
+                selectedShapeId = null;
+                updateShapeActionBar();
+                renderBoard();
+            }
+        }
+
+        function updateShapeActionBar() {
+            const bar = document.getElementById('shapeActionBar');
+            const sliceBtn = document.getElementById('sliceSphereBtn');
+            const slide = getActiveSlide();
+            const shape = slide.shapes.find(s => s.id === selectedShapeId);
+
+            if (shape) {
+                bar.classList.remove('hidden');
+                if (['sphere', 'cut_sphere', 'hemisphere'].includes(shape.type)) {
+                    sliceBtn.classList.remove('hidden');
+                } else {
+                    sliceBtn.classList.add('hidden');
+                }
+            } else {
+                bar.classList.add('hidden');
+            }
+        }
+
+        // =========================================================================
+        // RENDERING PIPELINE
+        // =========================================================================
+        async function renderBoard() {
+            const w = window.innerWidth;
+            const h = window.innerHeight;
+
+            // 1. Draw Background Surface
+            if (boardBgType === 'blackboard') {
+                ctx.fillStyle = '#18181b';
+                ctx.fillRect(0, 0, w, h);
+            } else if (boardBgType === 'greenboard') {
+                ctx.fillStyle = '#143d29';
+                ctx.fillRect(0, 0, w, h);
+            } else if (boardBgType === 'whiteboard') {
+                ctx.fillStyle = '#f8fafc';
+                ctx.fillRect(0, 0, w, h);
+            } else if (boardBgType === 'custom') {
+                ctx.fillStyle = boardCustomColor;
+                ctx.fillRect(0, 0, w, h);
+            } else if (boardBgType === 'grid') {
+                ctx.fillStyle = '#f8fafc';
+                ctx.fillRect(0, 0, w, h);
+                ctx.strokeStyle = '#e2e8f0';
+                ctx.lineWidth = 1;
+                const step = 32;
+                ctx.beginPath();
+                for (let x = 0; x < w; x += step) { ctx.moveTo(x, 0); ctx.lineTo(x, h); }
+                for (let y = 0; y < h; y += step) { ctx.moveTo(0, y); ctx.lineTo(w, y); }
+                ctx.stroke();
+            } else if (boardBgType === 'image' && boardBgImage) {
+                ctx.fillStyle = '#18181b';
+                ctx.fillRect(0, 0, w, h);
+                drawImageContain(boardBgImage, w, h);
+            }
+
+            const slide = getActiveSlide();
+
+            // 2. Draw Embedded Slide Image or Lazy-Loaded PDF Page
+            if (slide.embeddedImage) {
+                drawImageContain(slide.embeddedImage, w, h);
+            } else if (slide.pdfPageNum) {
+                const pdfCanvas = await getPdfPageCanvas(slide.pdfPageNum);
+                if (pdfCanvas) drawImageContain(pdfCanvas, w, h);
+            }
+
+            // 3. Draw Interactive Shapes & 3D Diagrams
+            for (const shape of slide.shapes) {
+                drawShape(shape, shape.id === selectedShapeId);
+            }
+
+            // 4. Draw Freehand Pen Strokes
+            for (const stroke of slide.strokes) {
+                drawStroke(stroke);
+            }
+            if (currentStroke) {
+                drawStroke(currentStroke);
+            }
+        }
+
+        function drawImageContain(img, containerW, containerH) {
+            const scale = Math.min(containerW / img.width, containerH / img.height) * 0.94;
+            const dw = img.width * scale;
+            const dh = img.height * scale;
+            const dx = (containerW - dw) / 2;
+            const dy = (containerH - dh) / 2;
+            ctx.drawImage(img, dx, dy, dw, dh);
+        }
+
+        function drawStroke(stroke) {
+            if (!stroke.points || stroke.points.length === 0) return;
+            ctx.save();
+            ctx.strokeStyle = stroke.color;
+            ctx.lineWidth = stroke.size;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.beginPath();
+            ctx.moveTo(stroke.points[0].x, stroke.points[0].y);
+            for (let i = 1; i < stroke.points.length; i++) {
+                ctx.lineTo(stroke.points[i].x, stroke.points[i].y);
+            }
+            ctx.stroke();
+            ctx.restore();
+        }
+
+        function drawShape(s, isSelected) {
+            ctx.save();
+            ctx.strokeStyle = s.color;
+            ctx.lineWidth = s.strokeWidth;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+
+            const cx = s.x + s.w / 2;
+            const cy = s.y + s.h / 2;
+            const rx = Math.abs(s.w) / 2;
+            const ry = Math.abs(s.h) / 2;
+
+            if (s.type === 'line') {
+                ctx.beginPath();
+                ctx.moveTo(s.x, s.y + s.h);
+                ctx.lineTo(s.x + s.w, s.y);
+                ctx.stroke();
+            } else if (s.type === 'arrow') {
+                const x1 = s.x, y1 = s.y + s.h;
+                const x2 = s.x + s.w, y2 = s.y;
+                const angle = Math.atan2(y2 - y1, x2 - x1);
+                const headLen = Math.max(12, s.strokeWidth * 4);
+                ctx.beginPath();
+                ctx.moveTo(x1, y1);
+                ctx.lineTo(x2, y2);
+                ctx.lineTo(x2 - headLen * Math.cos(angle - Math.PI / 6), y2 - headLen * Math.sin(angle - Math.PI / 6));
+                ctx.moveTo(x2, y2);
+                ctx.lineTo(x2 - headLen * Math.cos(angle + Math.PI / 6), y2 - headLen * Math.sin(angle + Math.PI / 6));
+                ctx.stroke();
+            } else if (s.type === 'circle') {
+                ctx.beginPath();
+                ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+                ctx.stroke();
+            } else if (s.type === 'triangle') {
+                ctx.beginPath();
+                ctx.moveTo(cx, s.y);
+                ctx.lineTo(s.x + s.w, s.y + s.h);
+                ctx.lineTo(s.x, s.y + s.h);
+                ctx.closePath();
+                ctx.stroke();
+            } else if (s.type === 'sphere') {
+                // 3D Sphere with Equator & Meridian Latitude/Longitude rings (Ideal for Earth/Geography)
+                ctx.beginPath();
+                ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+                ctx.stroke();
+
+                // Equator
+                ctx.beginPath();
+                ctx.ellipse(cx, cy, rx, ry * 0.32, 0, 0, Math.PI);
+                ctx.stroke();
+                ctx.save();
+                ctx.setLineDash([5, 5]);
+                ctx.beginPath();
+                ctx.ellipse(cx, cy, rx, ry * 0.32, 0, Math.PI, Math.PI * 2);
+                ctx.stroke();
+                // Prime Meridian
+                ctx.beginPath();
+                ctx.ellipse(cx, cy, rx * 0.32, ry, 0, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.restore();
+            } else if (s.type === 'cut_sphere') {
+                // 3D Cut Sphere showing internal core/mantle layers (e.g., Earth interior)
+                ctx.beginPath();
+                ctx.ellipse(cx, cy, rx, ry, 0, Math.PI * 0.5, Math.PI * 1.5);
+                ctx.stroke();
+
+                // Cut cross-section face
+                ctx.fillStyle = hexToRgba(s.color, 0.14);
+                ctx.beginPath();
+                ctx.ellipse(cx, cy, rx * 0.42, ry, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+
+                // Inner Core Layer
+                ctx.beginPath();
+                ctx.ellipse(cx, cy, rx * 0.2, ry * 0.48, 0, 0, Math.PI * 2);
+                ctx.stroke();
+            } else if (s.type === 'hemisphere') {
+                // 3D Hemisphere bowl/dome
+                ctx.beginPath();
+                ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI);
+                ctx.stroke();
+
+                ctx.fillStyle = hexToRgba(s.color, 0.12);
+                ctx.beginPath();
+                ctx.ellipse(cx, cy, rx, ry * 0.35, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+            }
+
+            // Selection Bounding Box & Resize Handle
+            if (isSelected) {
+                ctx.strokeStyle = '#38bdf8';
+                ctx.lineWidth = 1.5;
+                ctx.setLineDash([4, 4]);
+                ctx.strokeRect(s.x - 6, s.y - 6, s.w + 12, s.h + 12);
+                ctx.setLineDash([]);
+
+                // Bottom-Right Resize Handle
+                ctx.fillStyle = '#38bdf8';
+                ctx.beginPath();
+                ctx.arc(s.x + s.w + 6, s.y + s.h + 6, 7, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            ctx.restore();
+        }
+
+        function hexToRgba(hex, alpha) {
+            const clean = hex.replace('#', '');
+            if (clean.length !== 6) return `rgba(255,255,255,${alpha})`;
+            const r = parseInt(clean.substring(0, 2), 16);
+            const g = parseInt(clean.substring(2, 4), 16);
+            const b = parseInt(clean.substring(4, 6), 16);
+            return `rgba(${r},${g},${b},${alpha})`;
+        }
+
+        // =========================================================================
+        // UNIFIED POINTER EVENTS (Mouse, Touch, Stylus / Interactive Flat Panel)
+        // =========================================================================
+        function getPointerPos(e) {
+            return { x: e.clientX, y: e.clientY };
+        }
+
+        canvas.addEventListener('pointerdown', (e) => {
+            closeAllPopovers();
+            const pos = getPointerPos(e);
+            const slide = getActiveSlide();
+
+            if (currentTool === 'select') {
+                // 1. Check if user clicked resize handle of currently selected shape
+                if (selectedShapeId) {
+                    const sel = slide.shapes.find(s => s.id === selectedShapeId);
+                    if (sel) {
+                        const hx = sel.x + sel.w + 6;
+                        const hy = sel.y + sel.h + 6;
+                        if (Math.hypot(pos.x - hx, pos.y - hy) <= 18) {
+                            saveSnapshot();
+                            dragMode = 'resize';
+                            return;
+                        }
+                    }
+                }
+
+                // 2. Check if user clicked inside any shape (topmost first)
+                let found = null;
+                for (let i = slide.shapes.length - 1; i >= 0; i--) {
+                    const s = slide.shapes[i];
+                    if (pos.x >= s.x - 8 && pos.x <= s.x + s.w + 8 && pos.y >= s.y - 8 && pos.y <= s.y + s.h + 8) {
+                        found = s;
+                        break;
+                    }
+                }
+
+                if (found) {
+                    selectedShapeId = found.id;
+                    saveSnapshot();
+                    dragMode = 'move';
+                    dragOffset = { x: pos.x - found.x, y: pos.y - found.y };
+                } else {
+                    selectedShapeId = null;
+                    dragMode = null;
+                }
+                updateShapeActionBar();
+                renderBoard();
+                return;
+            }
+
+            if (currentTool === 'pen') {
+                saveSnapshot();
+                isDrawing = true;
+                currentStroke = {
+                    color: penColor,
+                    size: penSize,
+                    points: [pos]
+                };
+            } else if (currentTool === 'eraser') {
+                saveSnapshot();
+                isDrawing = true;
+                eraseAt(pos);
+            }
+        });
+
+        canvas.addEventListener('pointermove', (e) => {
+            const pos = getPointerPos(e);
+            const slide = getActiveSlide();
+
+            if (currentTool === 'select' && selectedShapeId && dragMode) {
+                const sel = slide.shapes.find(s => s.id === selectedShapeId);
+                if (!sel) return;
+                if (dragMode === 'move') {
+                    sel.x = pos.x - dragOffset.x;
+                    sel.y = pos.y - dragOffset.y;
+                } else if (dragMode === 'resize') {
+                    sel.w = Math.max(24, pos.x - sel.x);
+                    sel.h = Math.max(24, pos.y - sel.y);
+                }
+                renderBoard();
+                return;
+            }
+
+            if (!isDrawing) return;
+
+            if (currentTool === 'pen' && currentStroke) {
+                currentStroke.points.push(pos);
+                renderBoard();
+            } else if (currentTool === 'eraser') {
+                eraseAt(pos);
+            }
+        });
+
+        window.addEventListener('pointerup', () => {
+            if (isDrawing && currentTool === 'pen' && currentStroke) {
+                getActiveSlide().strokes.push(currentStroke);
+                currentStroke = null;
+                renderBoard();
+            }
+            isDrawing = false;
+            dragMode = null;
+        });
+
+        function eraseAt(pos) {
+            const slide = getActiveSlide();
+            const radius = 22;
+            const beforeCount = slide.strokes.length;
+            slide.strokes = slide.strokes.filter(stroke => {
+                return !stroke.points.some(pt => Math.hypot(pt.x - pos.x, pt.y - pos.y) < radius);
+            });
+            if (slide.strokes.length !== beforeCount) {
+                renderBoard();
+            }
+        }
+
+        // =========================================================================
+        // UI POPOVERS, FULLSCREEN & KEYBOARD SHORTCUTS
+        // =========================================================================
+        function toggleMenuPopover(id) {
+            const target = document.getElementById(id);
+            const isHidden = target.classList.contains('popover-hidden');
+            closeAllPopovers();
+            if (isHidden) {
+                target.classList.remove('popover-hidden');
+                target.classList.add('popover-visible');
+            }
+        }
+
+        function closeAllPopovers() {
+            ['settingsMenu', 'penMenu', 'shapesMenu'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) {
+                    el.classList.add('popover-hidden');
+                    el.classList.remove('popover-visible');
+                }
+            });
+        }
+
+        function toggleFullScreen() {
+            closeAllPopovers();
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen().catch(() => {
+                    showToast('Press F11 for Full Screen');
+                });
+            } else {
+                document.exitFullscreen().catch(() => {});
+            }
+        }
+
+        let toastTimeout = null;
+        function showToast(msg) {
+            const toast = document.getElementById('toastMsg');
+            toast.textContent = msg;
+            toast.classList.remove('opacity-0');
+            toast.classList.add('opacity-100');
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                toast.classList.remove('opacity-100');
+                toast.classList.add('opacity-0');
+            }, 1800);
+        }
+
+        // Keyboard shortcuts for fast classroom teaching
+        window.addEventListener('keydown', (e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+                e.preventDefault();
+                undo();
+            } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+                e.preventDefault();
+                redo();
+            } else if (e.key === 'Delete' || e.key === 'Backspace') {
+                if (selectedShapeId) deleteSelectedShape();
+            } else if (e.key === 'ArrowRight') {
+                document.getElementById('nextSlideBtn').click();
+            } else if (e.key === 'ArrowLeft') {
+                document.getElementById('prevSlideBtn').click();
+            }
+        });
+
+        // Initialize on window load
+        window.onload = () => {
+            resizeCanvas();
+            selectTool('pen');
+        };
+    </script>
+</body>
+</html>
