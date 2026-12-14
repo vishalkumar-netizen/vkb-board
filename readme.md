@@ -3,6 +3,7 @@
 **VKB Board** is a free, open-source, ultra-lightweight web whiteboard inspired by EasyNote 5, designed specifically for teachers, educators, and presenters who need a fast, distraction-free digital board without expensive hardware or software.
 
 ---
+Live DEMO: https://vishalkumar-netizen.github.io/vkb-board/
 
 ## ✨ Key Features
 
