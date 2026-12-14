@@ -1,18 +1,3 @@
-# 📋 GitHub Repository Details (Copy & Paste)
-
-### **Repository Name**
-`vkb-board`
-
-### **Short Description (About Section)**
-> A lightweight, zero-disk-usage, distraction-free web whiteboard built for teachers. Features 3D cuttable spheres, PDF/slide annotation, rough sheets, and custom chalkboards—engineered to run smoothly on low-end PCs.
-
-### **Topics / Tags**
-`whiteboard` `teaching-tool` `education` `canvas` `html5` `lightweight` `offline-first` `easynote-alternative` `zero-dependencies`
-
----
-
-# 📄 `README.md` (Copy everything below this line into your GitHub `README.md` file)
-
 # VKB Board
 
 **VKB Board** is a free, open-source, ultra-lightweight web whiteboard inspired by EasyNote 5, designed specifically for teachers, educators, and presenters who need a fast, distraction-free digital board without expensive hardware or software.
